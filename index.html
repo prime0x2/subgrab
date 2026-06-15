@@ -1,0 +1,734 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>subgrab — pull subtitles out of a video, in your browser</title>
+<meta name="description" content="Extract embedded subtitle tracks (.srt / .vtt) from videos entirely in your browser. Nothing is uploaded — files never leave your tab. Works offline." />
+
+<!-- Open Graph / social previews. Update og:url + og:image to your deployed URL. -->
+<meta property="og:type" content="website" />
+<meta property="og:title" content="subgrab — pull subtitles out of a video, in your browser" />
+<meta property="og:description" content="Extract embedded subtitle tracks from videos, entirely in your browser. Nothing uploaded, works offline." />
+<meta property="og:image" content="./icons/icon-512.png" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="subgrab — pull subtitles out of a video, in your browser" />
+<meta name="twitter:description" content="Extract embedded subtitle tracks from videos, entirely in your browser. Nothing uploaded, works offline." />
+
+<link rel="icon" href="./icons/icon-192.png" type="image/png" />
+<link rel="manifest" href="./manifest.json" />
+<meta name="theme-color" content="#0b0b10" />
+<link rel="apple-touch-icon" href="./icons/icon-192.png" />
+<script>
+  // Set the theme before first paint so there's no flash. Falls back gracefully if storage is blocked.
+  (function () {
+    try {
+      var t = localStorage.getItem("subgrab-theme");
+      if (!t) t = (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", t);
+    } catch (e) { document.documentElement.setAttribute("data-theme", "dark"); }
+  })();
+</script>
+<style>
+  /* jetbrains-mono-regular - latin */
+  @font-face {
+    font-display: swap; /* Check https://developer.mozilla.org/en-US/docs/Web/CSS/@font-face/font-display for other options. */
+    font-family: 'JetBrains Mono';
+    font-style: normal;
+    font-weight: 400;
+    src: url('./vendor/fonts/jetbrains-mono-v24-latin-regular.woff2') format('woff2'); /* Chrome 36+, Opera 23+, Firefox 39+, Safari 12+, iOS 10+ */
+  }
+  /* jetbrains-mono-500 - latin */
+  @font-face {
+    font-display: swap; /* Check https://developer.mozilla.org/en-US/docs/Web/CSS/@font-face/font-display for other options. */
+    font-family: 'JetBrains Mono';
+    font-style: normal;
+    font-weight: 500;
+    src: url('./vendor/fonts/jetbrains-mono-v24-latin-500.woff2') format('woff2'); /* Chrome 36+, Opera 23+, Firefox 39+, Safari 12+, iOS 10+ */
+  }
+  /* jetbrains-mono-600 - latin */
+  @font-face {
+    font-display: swap; /* Check https://developer.mozilla.org/en-US/docs/Web/CSS/@font-face/font-display for other options. */
+    font-family: 'JetBrains Mono';
+    font-style: normal;
+    font-weight: 600;
+    src: url('./vendor/fonts/jetbrains-mono-v24-latin-600.woff2') format('woff2'); /* Chrome 36+, Opera 23+, Firefox 39+, Safari 12+, iOS 10+ */
+  }
+  /* space-grotesk-regular - latin */
+  @font-face {
+    font-display: swap; /* Check https://developer.mozilla.org/en-US/docs/Web/CSS/@font-face/font-display for other options. */
+    font-family: 'Space Grotesk';
+    font-style: normal;
+    font-weight: 400;
+    src: url('./vendor/fonts/space-grotesk-v22-latin-regular.woff2') format('woff2'); /* Chrome 36+, Opera 23+, Firefox 39+, Safari 12+, iOS 10+ */
+  }
+  /* space-grotesk-500 - latin */
+  @font-face {
+    font-display: swap; /* Check https://developer.mozilla.org/en-US/docs/Web/CSS/@font-face/font-display for other options. */
+    font-family: 'Space Grotesk';
+    font-style: normal;
+    font-weight: 500;
+    src: url('./vendor/fonts/space-grotesk-v22-latin-500.woff2') format('woff2'); /* Chrome 36+, Opera 23+, Firefox 39+, Safari 12+, iOS 10+ */
+  }
+  /* space-grotesk-600 - latin */
+  @font-face {
+    font-display: swap; /* Check https://developer.mozilla.org/en-US/docs/Web/CSS/@font-face/font-display for other options. */
+    font-family: 'Space Grotesk';
+    font-style: normal;
+    font-weight: 600;
+    src: url('./vendor/fonts/space-grotesk-v22-latin-600.woff2') format('woff2'); /* Chrome 36+, Opera 23+, Firefox 39+, Safari 12+, iOS 10+ */
+  }
+  /* space-grotesk-700 - latin */
+  @font-face {
+    font-display: swap; /* Check https://developer.mozilla.org/en-US/docs/Web/CSS/@font-face/font-display for other options. */
+    font-family: 'Space Grotesk';
+    font-style: normal;
+    font-weight: 700;
+    src: url('./vendor/fonts/space-grotesk-v22-latin-700.woff2') format('woff2'); /* Chrome 36+, Opera 23+, Firefox 39+, Safari 12+, iOS 10+ */
+  }
+
+  :root {
+    /* shared across themes */
+    --accent: #f2d544;          /* bright teletext yellow — fills, badges, timecodes */
+    --accent-ink: #0b0b10;      /* text that sits on the bright accent */
+    --frame-radius: 14px;
+
+    /* dark theme (default) */
+    --ink: #0b0b10;
+    --panel: #14141d;
+    --panel-2: #1b1b26;
+    --line: #2a2a37;
+    --text: #ececea;
+    --muted: #8a8a98;
+    --accent-strong: #f2d544;   /* yellow as text/border on the page chrome */
+    --cyan: #5bd6e2;            /* teletext cyan — links + secondary */
+    --green: #74d18c;
+    --red: #ff6f6f;
+    --frame-g1: #1a1a25;
+    --frame-g0: #0d0d13;
+    --scanline: rgba(255,255,255,0.014);
+    --frame-hover: #3a3a4a;
+    --frame-done: #2f3a32;
+    --fail-edge: #4a2a2a;
+    --fail-text: #e8b4b4;
+  }
+  :root[data-theme="light"] {
+    --ink: #f6f5f1;
+    --panel: #ffffff;
+    --panel-2: #eeede7;
+    --line: #e3e2db;
+    --text: #1b1b22;
+    --muted: #6c6c74;
+    --accent-strong: #8a6d00;   /* deep gold — readable on light */
+    --cyan: #0a7c8b;           /* deep teal — readable on light */
+    --green: #1f9d57;
+    --red: #cf3a3a;
+    --frame-g1: #ffffff;
+    --frame-g0: #f0efe9;
+    --scanline: rgba(0,0,0,0.022);
+    --frame-hover: #cbcabf;
+    --frame-done: #c2dccb;
+    --fail-edge: #e6c7c7;
+    --fail-text: #9a3838;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--ink);
+    color: var(--text);
+    font-family: "Space Grotesk", system-ui, sans-serif;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+    padding: clamp(16px, 4vw, 40px);
+    transition: background-color .2s ease, color .2s ease;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; }
+
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 28px; }
+  .mark { font-weight: 700; font-size: 22px; letter-spacing: -0.02em; }
+  .mark b { color: var(--accent-strong); font-weight: 700; }
+  .header-left { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .brand { display: flex; flex-direction: column; gap: 1px; }
+  .brand .mark { line-height: 1.05; }
+  .by { font-family: "JetBrains Mono", monospace; font-size: 10.5px; color: var(--muted); text-decoration: none; letter-spacing: .01em; }
+  .by:hover { color: var(--accent-strong); }
+  .theme-toggle {
+    display: inline-grid; place-items: center; width: 32px; height: 32px;
+    border: 1px solid var(--line); border-radius: 8px; background: transparent;
+    color: var(--muted); cursor: pointer; padding: 0;
+    transition: border-color .15s ease, color .15s ease;
+  }
+  .theme-toggle:hover { color: var(--text); border-color: var(--accent-strong); }
+  .theme-toggle:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+  .pill {
+    font-family: "JetBrains Mono", monospace;
+    font-size: 11px; color: var(--muted);
+    border: 1px solid var(--line); border-radius: 999px;
+    padding: 5px 11px; white-space: nowrap;
+  }
+  .pill .dot { color: var(--green); }
+
+  .lede { color: var(--muted); font-size: 15px; margin: -12px 0 26px; }
+  .lede code { font-family: "JetBrains Mono", monospace; color: var(--cyan); font-size: 13px; }
+
+  /* ---- the signature: a paused-video frame as the drop target ---- */
+  .frame {
+    position: relative;
+    border: 1px solid var(--line);
+    border-radius: var(--frame-radius);
+    background:
+      repeating-linear-gradient(0deg, var(--scanline) 0 2px, transparent 2px 4px),
+      radial-gradient(120% 80% at 50% 35%, var(--frame-g1) 0%, var(--frame-g0) 70%);
+    aspect-ratio: 16 / 6;
+    display: grid; place-items: center; text-align: center;
+    cursor: pointer; overflow: hidden;
+    transition: border-color .18s ease, transform .18s ease;
+  }
+  .frame:hover { border-color: var(--frame-hover); }
+  .frame.drag { border-color: var(--accent-strong); transform: scale(1.005); }
+  .frame:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+  .frame.busy { border-color: var(--cyan); cursor: progress; }
+  .frame.done { border-color: var(--frame-done); }
+  .frame .inner { position: relative; z-index: 1; padding: 24px; }
+  .play {
+    width: 56px; height: 56px; margin: 0 auto 16px;
+    border-radius: 50%; border: 1.5px solid var(--line);
+    display: grid; place-items: center; color: var(--text);
+    transition: border-color .18s ease, color .18s ease;
+  }
+  .frame:hover .play, .frame.drag .play { border-color: var(--accent-strong); color: var(--accent-strong); }
+  .play svg { margin-left: 3px; }
+  /* spinner shown while working */
+  .frame.busy .play { border-color: var(--cyan); }
+  .frame.busy .play svg { display: none; }
+  .frame.busy .play::after {
+    content: ""; width: 22px; height: 22px; margin-left: 0;
+    border: 2px solid color-mix(in srgb, var(--cyan) 35%, transparent);
+    border-top-color: var(--cyan); border-radius: 50%;
+    animation: spin .7s linear infinite;
+  }
+  .frame.done .play { border-color: var(--green); color: var(--green); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .frame .big { font-size: 17px; font-weight: 500; }
+  .frame .small { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .frame .small b { color: var(--text); font-weight: 500; }
+
+  /* ---- status / engine ---- */
+  .status { margin-top: 16px; min-height: 22px; font-family: "JetBrains Mono", monospace; font-size: 12.5px; color: var(--muted); }
+  .status .ok { color: var(--green); } .status .err { color: var(--red); } .status .work { color: var(--cyan); }
+  .bar { height: 3px; background: var(--panel-2); border-radius: 99px; overflow: hidden; margin-top: 10px; display: none; }
+  .bar.show { display: block; }
+  .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s ease; }
+
+  /* ---- results ---- */
+  .results { margin-top: 30px; display: grid; gap: 14px; }
+  .file-group { display: grid; gap: 14px; }
+  .file-group + .file-group { margin-top: 14px; padding-top: 26px; border-top: 1px solid var(--line); }
+  .file-name { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .file-name .fn { font-size: 14px; font-weight: 500; color: var(--text); word-break: break-all; }
+  .file-name .ft { font-family: "JetBrains Mono", monospace; font-size: 11.5px; color: var(--muted); }
+  .file-name .ft.err { color: var(--red); }
+
+  /* bulk download bar */
+  .controls:empty { display: none; }
+  .bulkbar { display: flex; align-items: center; gap: 12px; margin-top: 22px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+  .bulkbar .lbl { font-size: 13px; color: var(--muted); }
+  .bulkbar .spacer { flex: 1; }
+  button.primary {
+    font-family: "JetBrains Mono", monospace; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent);
+    border-radius: 7px; padding: 8px 14px; transition: filter .15s ease;
+  }
+  button.primary:hover { filter: brightness(1.06); }
+  button.primary:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+  .track {
+    border: 1px solid var(--line); border-radius: 12px; background: var(--panel);
+    overflow: hidden;
+  }
+  .track-head { display: flex; align-items: center; gap: 12px; padding: 14px 16px; flex-wrap: wrap; }
+  .idx { font-family: "JetBrains Mono", monospace; font-size: 12px; color: var(--muted); }
+  .lang {
+    font-family: "JetBrains Mono", monospace; font-size: 11px; font-weight: 600;
+    text-transform: uppercase; letter-spacing: .04em;
+    color: var(--accent-ink); background: var(--accent); border-radius: 5px; padding: 3px 7px;
+  }
+  .codec { font-family: "JetBrains Mono", monospace; font-size: 12px; color: var(--cyan); }
+  .title-tag { color: var(--muted); font-size: 13px; }
+  .spacer { flex: 1; }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  button.act {
+    font-family: "JetBrains Mono", monospace; font-size: 12px; cursor: pointer;
+    background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--line); border-radius: 7px; padding: 7px 12px;
+    transition: border-color .15s ease, color .15s ease;
+  }
+  button.act:hover { border-color: var(--accent-strong); color: var(--accent-strong); }
+  button.act:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+  button.act.ghost:hover { border-color: var(--cyan); color: var(--cyan); }
+  .note { padding: 0 16px 14px; color: var(--muted); font-size: 13px; }
+  .note b { color: var(--text); font-weight: 500; }
+
+  /* caption-style preview — white text, soft shadow, yellow timecodes, like an actual subtitle */
+  .preview { background: #06060a; border-top: 1px solid var(--line); padding: 18px 16px; display: none; }
+  .preview.show { display: block; }
+  .cue { margin-bottom: 12px; }
+  .cue:last-child { margin-bottom: 0; }
+  .cue .tc { font-family: "JetBrains Mono", monospace; font-size: 11px; color: var(--accent); display: block; margin-bottom: 3px; }
+  .cue .tx { font-size: 14px; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.9); }
+  .preview .more { color: #8a8a98; font-size: 12px; font-family: "JetBrains Mono", monospace; margin-top: 4px; }
+
+  .empty, .fail { border: 1px dashed var(--line); border-radius: 12px; padding: 20px; color: var(--muted); font-size: 14px; }
+  .fail { border-color: var(--fail-edge); color: var(--fail-text); }
+  .fail b { color: var(--red); }
+
+  footer { margin-top: 36px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
+  footer a { color: var(--cyan); text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
+  footer p { margin: 6px 0; }
+  footer .credit { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); }
+  footer .credit a { color: var(--accent-strong); text-decoration: none; font-weight: 500; }
+  footer .credit a:hover { text-decoration: underline; }
+
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="header-left">
+      <div class="brand">
+        <div class="mark">sub<b>grab</b></div>
+        <a class="by" href="https://prime0x2.dev/" target="_blank" rel="noopener">by prime0x2 ↗</a>
+      </div>
+      <div class="pill"><span class="dot">●</span> runs in your browser · nothing uploaded</div>
+    </div>
+    <button class="theme-toggle" id="theme" type="button" aria-label="Toggle theme"></button>
+  </header>
+
+  <p class="lede">Drop a video that has subtitle tracks baked into the container (<code>.mp4</code>, <code>.mkv</code>, <code>.mov</code>, <code>.webm</code>…). <br/>Text tracks come out as <code>.srt</code> / <code>.vtt</code>. The file never leaves this tab.</p>
+
+  <div class="frame" id="drop" tabindex="0" role="button" aria-label="Choose a video file or drop one here">
+    <div class="inner">
+      <div class="play" aria-hidden="true">
+        <svg width="20" height="22" viewBox="0 0 20 22" fill="currentColor"><path d="M0 1.7C0 .7 1.1.1 2 .6l17 9.3c.9.5.9 1.8 0 2.3L2 21.4c-.9.5-2-.1-2-1.1V1.7Z"/></svg>
+      </div>
+      <div class="big">Drop videos, or click to choose</div>
+      <div class="small">one or many · processed locally · <b>no upload, no server</b></div>
+    </div>
+  </div>
+  <input type="file" id="file" accept="video/*,.mkv,.mp4,.mov,.webm,.avi,.ts,.m4v" multiple hidden />
+
+  <div class="status" id="status">Engine loads on your first file (9&nbsp;MB, one time, then cached).</div>
+  <div class="bar" id="bar"><i></i></div>
+  <div class="controls" id="controls"></div>
+
+  <div class="results" id="results"></div>
+
+  <footer>
+    <p><b>What it can and can't do.</b> Text subtitles (SubRip, ASS/SSA, mov_text, WebVTT) convert to clean <code>.srt</code>/<code>.vtt</code>. Bitmap subtitles (Blu-ray PGS, DVD VobSub) are images, not text — those can only be pulled out in their raw format; turning them into text needs OCR, which is out of scope here.</p>
+    <p><b>Big files.</b> The whole video is held in memory while ffmpeg reads it, so files are capped at <b>500 MB</b> each (lower headroom on phones). Subtitle demux itself is fast — it doesn't re-encode the video.</p>
+    <p>Built on <a href="https://ffmpegwasm.netlify.app/" target="_blank" rel="noopener">ffmpeg.wasm</a>, self-hosted. <b>Works offline</b> after your first visit — the engine is cached on your device.</p>
+    <p class="credit">A tool by <a href="https://prime0x2.dev/" target="_blank" rel="noopener">prime0x2</a></p>
+  </footer>
+</div>
+
+<script type="module">
+import { FFmpeg } from "./vendor/ffmpeg/index.js";
+import { fetchFile, toBlobURL } from "./vendor/util/index.js";
+import { parseSubStreams } from "./lib/subparse.js";
+
+// Largest file we'll accept. The whole video is held in memory while ffmpeg reads
+// it, so this guards against running the tab out of memory (worse on mobile).
+const MAX_BYTES = 500 * 1024 * 1024; // 500 MB
+
+// ESM core: the module worker loads it via dynamic import(), which needs the esm build.
+// Engine is self-hosted under vendor/ (also what the service worker precaches).
+  const CORE = "./vendor/core";
+
+const TEXT_CODECS = new Set(["subrip","srt","ass","ssa","mov_text","webvtt","text","eia_608","subviewer","microdvd","stl"]);
+const BITMAP_EXT = { hdmv_pgs_subtitle: "sup", dvd_subtitle: "sub", dvb_subtitle: "dvb", xsub: "sub" };
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const dropEl = $("drop"), fileEl = $("file"), statusEl = $("status"),
+      barEl = $("bar"), barFill = barEl.firstElementChild, resultsEl = $("results");
+
+let ffmpeg = null, logLines = [];
+
+function status(html, cls) { statusEl.innerHTML = cls ? `<span class="${cls}">${html}</span>` : html; }
+function showBar(on) { barEl.classList.toggle("show", on); if (!on) barFill.style.width = "0%"; }
+
+async function getEngine() {
+  if (ffmpeg) return ffmpeg;
+  ffmpeg = new FFmpeg();
+  ffmpeg.on("log", ({ message }) => logLines.push(message));
+  ffmpeg.on("progress", ({ progress }) => {
+    if (progress > 0 && progress <= 1) barFill.style.width = Math.round(progress * 100) + "%";
+  });
+  status("Loading subtitle engine…", "work");
+  showBar(true); barFill.style.width = "12%";
+
+  // Everything is served from this origin, so the default worker (vendor/ffmpeg/worker.js)
+  // loads with no cross-origin tricks.
+  await ffmpeg.load({
+    coreURL: await toBlobURL(`${CORE}/ffmpeg-core.js`, "text/javascript"),
+    wasmURL: await toBlobURL(`${CORE}/ffmpeg-core.wasm`, "application/wasm"),
+  });
+  showBar(false);
+  return ffmpeg;
+}
+
+async function detect(ff, inName) {
+  logLines = [];
+  try { await ff.exec(["-hide_banner", "-i", inName]); } catch (_) { /* -i with no output exits non-zero; logs are what we want */ }
+  return parseSubStreams(logLines);
+}
+
+// Demux one text track to SRT. (.vtt is derived from this with srtToVtt — no second pass.)
+async function extractText(ff, inName, sub) {
+  const out = `t${sub.sIndex}.srt`;
+  await ff.exec(["-hide_banner", "-y", "-i", inName, "-map", `0:s:${sub.sIndex}`, "-c:s", "srt", out]);
+  const data = await ff.readFile(out);
+  await ff.deleteFile(out).catch(() => {});
+  return new TextDecoder().decode(data);
+}
+
+async function extractRaw(ff, inName, sub) {
+  const ext = BITMAP_EXT[sub.codec] || "sub";
+  const out = `t${sub.sIndex}.${ext}`;
+  await ff.exec(["-hide_banner", "-y", "-i", inName, "-map", `0:s:${sub.sIndex}`, "-c:s", "copy", out]);
+  const data = await ff.readFile(out);
+  await ff.deleteFile(out).catch(() => {});
+  return { data, ext };
+}
+
+function download(filename, content) {
+  const blob = content instanceof Blob ? content
+    : content instanceof Uint8Array ? new Blob([content])
+    : new Blob([content], { type: "text/plain" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function renderCaptionPreview(srt, el) {
+  // pull the first few cues out of SRT for an on-screen-caption style preview
+  const blocks = srt.replace(/\r/g, "").split(/\n\n+/).filter(Boolean).slice(0, 5);
+  el.innerHTML = "";
+  for (const b of blocks) {
+    const lines = b.split("\n");
+    const tcLine = lines.find((l) => l.includes("-->")) || "";
+    const txt = lines.slice(lines.indexOf(tcLine) + 1).join(" ").trim();
+    if (!txt) continue;
+    const cue = document.createElement("div");
+    cue.className = "cue";
+    cue.innerHTML = `<span class="tc">${tcLine.replace(/,/g, ".")}</span><span class="tx"></span>`;
+    cue.querySelector(".tx").textContent = txt;
+    el.appendChild(cue);
+  }
+  const total = srt.split(/\n\n+/).filter((x) => x.includes("-->")).length;
+  if (total > 5) {
+    const more = document.createElement("div");
+    more.className = "more"; more.textContent = `+ ${total - 5} more cues`;
+    el.appendChild(more);
+  }
+}
+
+function trackCard(sub, isText) {
+  const card = document.createElement("div");
+  card.className = "track";
+  const titleTag = sub.title ? `<span class="title-tag">“${esc(sub.title)}”</span>` : "";
+  card.innerHTML = `
+    <div class="track-head">
+      <span class="idx">track ${sub.sIndex}</span>
+      <span class="lang">${esc(sub.lang)}</span>
+      <span class="codec">${esc(sub.codec)}</span>
+      ${titleTag}
+      <span class="spacer"></span>
+      <span class="btns"></span>
+    </div>`;
+  return card;
+}
+
+const bigEl = dropEl.querySelector(".big");
+const smallEl = dropEl.querySelector(".small");
+const controlsEl = $("controls");
+let busy = false;
+
+function setFrame(state, big, small) {
+  dropEl.classList.remove("busy", "done");
+  if (state) dropEl.classList.add(state);
+  if (big != null) bigEl.textContent = big;
+  if (small != null) smallEl.innerHTML = small;
+}
+
+// SRT -> WebVTT: add the header and switch the millisecond comma to a dot. Cue numbers are
+// valid VTT cue identifiers, so they can stay. Avoids a second ffmpeg pass per track.
+function srtToVtt(srt) {
+  return "WEBVTT\n\n" + srt.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2");
+}
+
+// ---- minimal store-only ZIP writer (no dependency; subtitle text is tiny, so no compression) ----
+const crcTable = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+  return t;
+})();
+function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) crc = (crc >>> 8) ^ crcTable[(crc ^ bytes[i]) & 0xff];
+  return (crc ^ 0xffffffff) >>> 0;
+}
+function makeZip(files /* [{name, data:Uint8Array}] */) {
+  const u16 = (n) => [n & 0xff, (n >>> 8) & 0xff];
+  const u32 = (n) => [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff];
+  const enc = new TextEncoder();
+  const parts = [], central = [];
+  let offset = 0;
+  for (const f of files) {
+    const name = enc.encode(f.name);
+    const crc = crc32(f.data), len = f.data.length;
+    const local = [...u32(0x04034b50), ...u16(20), ...u16(0), ...u16(0), ...u16(0), ...u16(0),
+      ...u32(crc), ...u32(len), ...u32(len), ...u16(name.length), ...u16(0)];
+    parts.push(new Uint8Array(local), name, f.data);
+    central.push({ name, crc, len, offset });
+    offset += local.length + name.length + len;
+  }
+  let cdSize = 0;
+  for (const c of central) {
+    const rec = [...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0), ...u16(0), ...u16(0), ...u16(0),
+      ...u32(c.crc), ...u32(c.len), ...u32(c.len), ...u16(c.name.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0),
+      ...u32(0), ...u32(c.offset)];
+    parts.push(new Uint8Array(rec), c.name);
+    cdSize += rec.length + c.name.length;
+  }
+  const end = [...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(central.length), ...u16(central.length),
+    ...u32(cdSize), ...u32(offset), ...u16(0)];
+  parts.push(new Uint8Array(end));
+  return new Blob(parts, { type: "application/zip" });
+}
+function uniqueName(name, used) {
+  if (!used.has(name)) { used.add(name); return name; }
+  const dot = name.lastIndexOf(".");
+  const base = dot === -1 ? name : name.slice(0, dot);
+  const ext = dot === -1 ? "" : name.slice(dot);
+  let i = 2, candidate;
+  do { candidate = `${base}-${i++}${ext}`; } while (used.has(candidate));
+  used.add(candidate);
+  return candidate;
+}
+
+// Process one file: write to FS, detect, render its group, extract all outputs, then free the
+// video from memory. Pushes each text subtitle ({name, content}) into `bag` for the zip.
+async function processOne(ff, file, bag) {
+  const inName = "input" + (file.name.match(/\.[^.]+$/)?.[0] || ".bin");
+  const group = document.createElement("div");
+  group.className = "file-group";
+  const head = document.createElement("div");
+  head.className = "file-name";
+  head.innerHTML = `<span class="fn"></span><span class="ft"></span>`;
+  head.querySelector(".fn").textContent = file.name;
+  resultsEl.appendChild(group);
+  group.appendChild(head);
+  const ft = head.querySelector(".ft");
+
+  if (file.size > MAX_BYTES) {
+    ft.textContent = `${Math.round(file.size / (1024 * 1024))} MB — over the 500 MB limit, skipped`;
+    ft.classList.add("err");
+    return;
+  }
+
+  try {
+    await ff.writeFile(inName, await fetchFile(file));
+  } catch (e) {
+    console.error(e);
+    ft.textContent = "couldn't load into memory (too large?)";
+    ft.classList.add("err");
+    return;
+  }
+
+  const subs = await detect(ff, inName);
+  if (subs.length === 0) {
+    ft.textContent = "no subtitle tracks";
+    await ff.deleteFile(inName).catch(() => {});
+    return;
+  }
+  ft.textContent = `${subs.length} track${subs.length > 1 ? "s" : ""}`;
+
+  const baseName = file.name.replace(/\.[^.]+$/, "") || "subtitles";
+  const multi = subs.length > 1;
+  const langCount = {};
+  subs.forEach((s) => (langCount[s.lang] = (langCount[s.lang] || 0) + 1));
+  const stemFor = (sub) => {
+    if (!multi) return baseName;
+    let tag = sub.lang && sub.lang !== "und" ? sub.lang : `track${sub.sIndex}`;
+    if (langCount[sub.lang] > 1) tag += `.track${sub.sIndex}`;
+    return `${baseName}.${tag}`;
+  };
+
+  for (const sub of subs) {
+    const isText = TEXT_CODECS.has(sub.codec);
+    const card = trackCard(sub, isText);
+    const btns = card.querySelector(".btns");
+    group.appendChild(card);
+    const stem = stemFor(sub);
+
+    if (isText) {
+      try {
+        const srt = await extractText(ff, inName, sub);
+        bag.push({ name: stem + ".srt", content: srt });
+
+        const dlSrt = mkBtn("Download .srt", () => download(stem + ".srt", srt));
+        const dlVtt = mkBtn("Download .vtt", () => download(stem + ".vtt", srtToVtt(srt)), true);
+        const copy = mkBtn("Copy", () => {
+          navigator.clipboard?.writeText(srt);
+          copy.textContent = "Copied";
+          setTimeout(() => (copy.textContent = "Copy"), 1200);
+        }, true);
+        const prev = document.createElement("div");
+        prev.className = "preview";
+        const toggle = mkBtn("Preview", () => {
+          prev.classList.toggle("show");
+          toggle.textContent = prev.classList.contains("show") ? "Hide" : "Preview";
+        }, true);
+
+        btns.append(dlSrt, dlVtt, copy, toggle);
+        card.appendChild(prev);
+        renderCaptionPreview(srt, prev);
+      } catch (e) {
+        console.error(e);
+        const note = document.createElement("div");
+        note.className = "note";
+        note.innerHTML = `<b>Couldn't extract this track</b> — it reports as text (${sub.codec}) but ffmpeg errored. See console.`;
+        card.appendChild(note);
+      }
+    } else {
+      const note = document.createElement("div");
+      note.className = "note";
+      note.innerHTML = `<b>Bitmap subtitle (${sub.codec}).</b> These are images, not text — they can be pulled out raw, but need OCR to become an .srt.`;
+      card.appendChild(note);
+      try {
+        // pre-extract now, so the button still works after the video is freed from memory
+        const { data, ext } = await extractRaw(ff, inName, sub);
+        btns.append(mkBtn("Download raw", () => download(`${stem}.${ext}`, data)));
+      } catch (e) {
+        console.error(e);
+        note.innerHTML += ` <b class="err">(raw extract failed)</b>`;
+      }
+    }
+  }
+
+  // free the video now — every output above is already held as data
+  await ff.deleteFile(inName).catch(() => {});
+}
+
+async function handleFiles(fileList) {
+  const files = [...fileList];
+  if (busy || files.length === 0) return;
+  busy = true;
+  resultsEl.innerHTML = "";
+  controlsEl.innerHTML = "";
+  const many = files.length > 1;
+  setFrame("busy", many ? `${files.length} files` : files[0].name, "Working… <b>extracting subtitles</b>");
+
+  try {
+    let ff;
+    try {
+      ff = await getEngine();
+    } catch (e) {
+      console.error(e);
+      showBar(false);
+      resultsEl.innerHTML = `<div class="fail"><b>Engine didn't load.</b> If you're seeing this inside a restricted preview, that's expected — the sandbox blocks the WebAssembly engine. Deploy this file to any static host and it'll run. (Details in the console.)</div>`;
+      status("engine failed to load", "err");
+      setFrame(null, "Drop videos, or click to choose", "processed locally · <b>no upload, no server</b>");
+      return;
+    }
+
+    const bag = [];
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      setFrame("busy", many ? `${i + 1} / ${files.length} · ${f.name}` : f.name, "Working… <b>extracting subtitles</b>");
+      status(many ? `processing file ${i + 1} of ${files.length}: ${f.name}…` : `processing ${f.name}…`, "work");
+      showBar(true); barFill.style.width = "40%";
+      await processOne(ff, f, bag);
+      showBar(false);
+    }
+
+    status(`done — ${bag.length} subtitle${bag.length === 1 ? "" : "s"} from ${files.length} file${many ? "s" : ""}`, "ok");
+
+    // bulk download bar when more than one subtitle came out
+    if (bag.length > 1) {
+      const bar = document.createElement("div");
+      bar.className = "bulkbar";
+      const lbl = document.createElement("span");
+      lbl.className = "lbl";
+      lbl.textContent = `${bag.length} subtitle files`;
+      const spacer = document.createElement("span");
+      spacer.className = "spacer";
+      const zipBtn = document.createElement("button");
+      zipBtn.className = "primary";
+      zipBtn.textContent = "Download all (.zip)";
+      zipBtn.addEventListener("click", () => {
+        const used = new Set();
+        const enc = new TextEncoder();
+        const entries = bag.map((o) => ({ name: uniqueName(o.name, used), data: enc.encode(o.content) }));
+        download("subtitles.zip", makeZip(entries));
+      });
+      bar.append(lbl, spacer, zipBtn);
+      controlsEl.appendChild(bar);
+    }
+
+    setFrame("done", many ? `${files.length} files done` : files[0].name, "Done — <b>drop more videos to start over</b>");
+  } finally {
+    busy = false;
+  }
+}
+
+function mkBtn(label, onClick, ghost) {
+  const b = document.createElement("button");
+  b.className = "act" + (ghost ? " ghost" : "");
+  b.textContent = label;
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+// ---- theme ----
+const themeBtn = $("theme");
+const SUN = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+const MOON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"/></svg>';
+function getStoredTheme() { try { return localStorage.getItem("subgrab-theme"); } catch { return null; } }
+function storeTheme(v) { try { localStorage.setItem("subgrab-theme", v); } catch {} }
+function applyTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  themeBtn.innerHTML = theme === "dark" ? MOON : SUN;        // show the current theme's icon
+  themeBtn.setAttribute("aria-label", theme === "dark" ? "Switch to light theme" : "Switch to dark theme");
+}
+applyTheme(document.documentElement.getAttribute("data-theme") || "dark");  // synced with the head script
+themeBtn.addEventListener("click", () => {
+  const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+  applyTheme(next);
+  storeTheme(next);
+});
+
+// ---- wiring ----
+dropEl.addEventListener("click", () => { if (!busy) fileEl.click(); });
+dropEl.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && !busy) { e.preventDefault(); fileEl.click(); } });
+fileEl.addEventListener("change", (e) => {
+  const arr = e.target.files ? [...e.target.files] : [];
+  e.target.value = "";          // reset so picking the SAME file(s) again still fires change
+  if (arr.length) handleFiles(arr);
+});
+["dragenter", "dragover"].forEach((ev) => dropEl.addEventListener(ev, (e) => { e.preventDefault(); if (!busy) dropEl.classList.add("drag"); }));
+["dragleave", "drop"].forEach((ev) => dropEl.addEventListener(ev, (e) => { e.preventDefault(); dropEl.classList.remove("drag"); }));
+dropEl.addEventListener("drop", (e) => { const arr = [...(e.dataTransfer?.files || [])]; if (arr.length) handleFiles(arr); });
+</script>
+<script>
+  // Register the service worker so the app shell + engine are cached for offline use.
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
+  }
+</script>
+</body>
+</html>

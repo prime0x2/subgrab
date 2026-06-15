@@ -1,0 +1,31 @@
+# Cloudflare static-asset response headers.
+# Docs: https://developers.cloudflare.com/workers/static-assets/headers/
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  # CSP allows what ffmpeg.wasm needs: a module worker, a blob-URL core import, and
+  # WebAssembly. Caveat: 'unsafe-inline' in script-src is required because the page has
+  # inline scripts (theme + SW registration) and a static host can't mint nonces — so
+  # this CSP limits *where* code/data can come from, but does not block inline script.
+  # If the engine ever fails to load after a deploy, this line is the likely culprit —
+  # relax or remove it to confirm, then tighten.
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; child-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' blob: data:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'
+
+# The app shell and service worker must always be revalidated so updates roll out.
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+/sw.js
+  Cache-Control: no-cache
+
+/manifest.json
+  Cache-Control: public, max-age=3600
+
+# The engine, fonts and icons are effectively immutable — cache them hard.
+/vendor/*
+  Cache-Control: public, max-age=31536000, immutable
+/icons/*
+  Cache-Control: public, max-age=31536000, immutable

@@ -1,0 +1,9 @@
+# macOS
+.DS_Store
+**/.DS_Store
+
+# Editor / OS junk
+*.log
+.idea/
+.vscode/
+*.swp
